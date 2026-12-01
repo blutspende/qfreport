@@ -2,6 +2,7 @@ package render
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/base64"
 	"fmt"
 	"image"
@@ -9,7 +10,6 @@ import (
 	"image/png"
 	"math"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -42,6 +42,8 @@ const pageTotalToken = "[PAGETOTAL()]"
 const pageFitTolerance = 1e-9
 
 const bundledFontFamily = "go-unicode"
+
+const maxSVGPixels = 4096 * 4096
 
 // renderContext holds one current row per data source. While drawing an order,
 // ctx["orders"]["quantity"] reads the quantity from that order.
@@ -410,7 +412,7 @@ func (r *renderer) renderText(element Element, x, y, w, h float64, ctx renderCon
 		textY += math.Max(0, h-blockHeight)
 	}
 
-	fgR, fgG, fgB, _ := parseColor(element.Style.FGColor, 0, 0, 0)
+	fgR, fgG, fgB, transparent := parseColor(element.Style.FGColor, 0, 0, 0)
 	r.pdf.SetTextColor(fgR, fgG, fgB)
 	fill := element.Style.BGColor != "" && element.Style.BGColor != "transparent"
 	if fill {
@@ -418,43 +420,56 @@ func (r *renderer) renderText(element Element, x, y, w, h float64, ctx renderCon
 		r.pdf.SetFillColor(bgR, bgG, bgB)
 		r.pdf.Rect(x, y, w, h, "F")
 	}
-	r.applyStroke(element.Style)
-	border := borderString(element.Style.Border)
 	align := textAlignment(element)
+	if transparent {
+		r.pdf.SetAlpha(0, "Normal")
+	}
 	for i, line := range lines {
 		r.pdf.SetXY(x, textY+float64(i)*lineHeight)
 		r.pdf.CellFormat(w, lineHeight, line, "", 0, align, false, 0, element.URL)
 	}
-	if border != "" {
-		r.drawBorder(x, y, w, h, element.Style)
+	if transparent {
+		r.pdf.SetAlpha(1, "Normal")
 	}
+	r.drawBorder(x, y, w, h, element.Style)
 	return r.pdf.Error()
 }
 
 func (r *renderer) renderLine(element Element, x, y float64) error {
-	r.applyStroke(element.Style)
+	stroke := r.applyStroke(element.Style)
+	if stroke == "" {
+		return r.pdf.Error()
+	}
 	p := element.Points
-	r.pdf.Line(x+r.u(p.X1), y+r.u(p.Y1), x+r.u(p.X2), y+r.u(p.Y2))
-	if element.Style.StrokeStyle == StrokeDouble {
-		offset := r.pdf.PointConvert(1)
-		r.pdf.Line(x+r.u(p.X1), y+r.u(p.Y1)+offset, x+r.u(p.X2), y+r.u(p.Y2)+offset)
+	x1, y1 := x+r.u(p.X1), y+r.u(p.Y1)
+	x2, y2 := x+r.u(p.X2), y+r.u(p.Y2)
+	r.pdf.Line(x1, y1, x2, y2)
+	dx, dy := x2-x1, y2-y1
+	if stroke == StrokeDouble && (dx != 0 || dy != 0) {
+		length := math.Hypot(dx, dy)
+		spacing := 2 * r.pdf.GetLineWidth()
+		ox, oy := -dy/length*spacing, dx/length*spacing
+		r.pdf.Line(x1+ox, y1+oy, x2+ox, y2+oy)
 	}
 	return r.pdf.Error()
 }
 
 func (r *renderer) renderRectangle(element Element, x, y, w, h float64) error {
-	r.applyStroke(element.Style)
+	stroke := r.applyStroke(element.Style)
+	mode := ""
+	if stroke != "" {
+		mode = "D"
+	}
 	fill := element.Style.BGColor != "" && element.Style.BGColor != "transparent"
 	if fill {
 		red, green, blue, _ := parseColor(element.Style.BGColor, 255, 255, 255)
 		r.pdf.SetFillColor(red, green, blue)
+		mode += "F"
 	}
-	mode := "D"
-	if fill {
-		mode = "DF"
+	if mode != "" {
+		r.pdf.Rect(x, y, w, h, mode)
 	}
-	r.pdf.Rect(x, y, w, h, mode)
-	if element.Style.StrokeStyle == StrokeDouble {
+	if stroke == StrokeDouble {
 		inset := r.pdf.PointConvert(1)
 		r.pdf.Rect(x+inset, y+inset, math.Max(0, w-2*inset), math.Max(0, h-2*inset), "D")
 	}
@@ -482,28 +497,47 @@ func (r *renderer) renderImage(element Element, x, y, w, h float64) error {
 	return r.renderRaster(data, imageType, x, y, w, h, element.ProportionalScaling == nil || *element.ProportionalScaling)
 }
 
-func (r *renderer) rasterSize(w, h, pixelsPerMillimeter float64) (int, int) {
+func (r *renderer) rasterSize(w, h, pixelsPerMillimeter float64) (float64, float64) {
 	const pointsPerMillimeter = 72.0 / 25.4
 	pixelsPerUnit := pixelsPerMillimeter * (r.pdf.GetConversionRatio() / pointsPerMillimeter)
-	return max(1, int(math.Round(w*pixelsPerUnit))), max(1, int(math.Round(h*pixelsPerUnit)))
+	return max(1, math.Round(w*pixelsPerUnit)), max(1, math.Round(h*pixelsPerUnit))
 }
 
-func rasterizeSVG(data []byte, pixelWidth, pixelHeight int, proportional bool) ([]byte, error) {
-	icon, err := oksvg.ReadIconStream(bytes.NewReader(data))
+func rasterizeSVG(data []byte, pixelWidth, pixelHeight float64, proportional bool) ([]byte, error) {
+	if pixelWidth*pixelHeight > maxSVGPixels {
+		return nil, fmt.Errorf("SVG raster exceeds %d pixels", maxSVGPixels)
+	}
+	icon, err := oksvg.ReadIconStream(bytes.NewReader(data), oksvg.StrictErrorMode)
 	if err != nil {
 		return nil, fmt.Errorf("parse SVG: %w", err)
 	}
-	targetX, targetY := 0.0, 0.0
-	targetW, targetH := float64(pixelWidth), float64(pixelHeight)
-	if proportional && icon.ViewBox.W > 0 && icon.ViewBox.H > 0 {
-		factor := math.Min(targetW/icon.ViewBox.W, targetH/icon.ViewBox.H)
-		targetW, targetH = icon.ViewBox.W*factor, icon.ViewBox.H*factor
-		targetX, targetY = (float64(pixelWidth)-targetW)/2, (float64(pixelHeight)-targetH)/2
+	// oksvg stores definitions without checking their element types, even in strict mode.
+	for _, definition := range icon.Defs {
+		for _, element := range definition {
+			switch element.Tag {
+			case "svg", "g", "endg", "defs", "use", "title", "desc", "style", "linearGradient", "radialGradient", "stop",
+				"path", "rect", "line", "polyline", "polygon", "circle", "ellipse":
+			default:
+				return nil, fmt.Errorf("unsupported SVG element <%s> in <defs>", element.Tag)
+			}
+		}
 	}
-	icon.SetTarget(targetX, targetY, targetW, targetH)
-	canvas := image.NewRGBA(image.Rect(0, 0, pixelWidth, pixelHeight))
-	scanner := rasterx.NewScannerGV(pixelWidth, pixelHeight, canvas, canvas.Bounds())
-	dasher := rasterx.NewDasher(pixelWidth, pixelHeight, scanner)
+	box := icon.ViewBox
+	sx, sy := pixelWidth/box.W, pixelHeight/box.H
+	if !(sx > 0 && sy > 0) || math.IsInf(sx, 0) || math.IsInf(sy, 0) {
+		return nil, fmt.Errorf("SVG requires positive finite viewBox dimensions or width and height")
+	}
+	x, y := 0.0, 0.0
+	if proportional {
+		sx = min(sx, sy)
+		sy = sx
+		x, y = (pixelWidth-box.W*sx)/2, (pixelHeight-box.H*sy)/2
+	}
+	icon.Transform = rasterx.Identity.Translate(x, y).Scale(sx, sy).Translate(-box.X, -box.Y)
+	w, h := int(pixelWidth), int(pixelHeight)
+	canvas := image.NewRGBA(image.Rect(0, 0, w, h))
+	scanner := rasterx.NewScannerGV(w, h, canvas, canvas.Bounds())
+	dasher := rasterx.NewDasher(w, h, scanner)
 	icon.Draw(dasher, 1)
 	var output bytes.Buffer
 	if err := png.Encode(&output, canvas); err != nil {
@@ -539,7 +573,7 @@ func (r *renderer) renderBarcode(element Element, x, y, w, h float64, ctx render
 		return err
 	}
 	width, height := r.rasterSize(w, h, 8)
-	scaled, err := barcode.Scale(code, width, height)
+	scaled, err := barcode.Scale(code, int(width), int(height))
 	if err != nil {
 		return fmt.Errorf("scale barcode: %w", err)
 	}
@@ -731,9 +765,6 @@ func dataBandSection(bands []Band) (count int, source string, grouping *Band) {
 				return count, source, grouping
 			}
 			if kind != BandDetail {
-				if grouping != nil && !sameGrouping(*grouping, *band) {
-					return count, source, grouping
-				}
 				grouping = band
 			}
 			count++
@@ -751,14 +782,6 @@ func groupExpression(band Band) string {
 		return *band.GroupExpr
 	}
 	return ""
-}
-
-func sameGrouping(a, b Band) bool {
-	left, right := groupExpression(a), groupExpression(b)
-	if left != "" || right != "" {
-		return left == right
-	}
-	return slices.Equal(a.GroupBy, b.GroupBy)
 }
 
 func (r *renderer) groupRows(band Band, source string, base renderContext) [][]map[string]string {
@@ -897,29 +920,13 @@ func textAlignment(element Element) string {
 	return "L"
 }
 
-func borderString(border *Border) string {
-	if border == nil {
-		return ""
-	}
-	result := ""
-	if border.Left != nil && *border.Left {
-		result += "L"
-	}
-	if border.Top != nil && *border.Top {
-		result += "T"
-	}
-	if border.Right != nil && *border.Right {
-		result += "R"
-	}
-	if border.Bottom != nil && *border.Bottom {
-		result += "B"
-	}
-	return result
-}
-
 func (r *renderer) drawBorder(x, y, w, h float64, style Style) {
 	border := style.Border
 	if border == nil {
+		return
+	}
+	stroke := r.applyStroke(style)
+	if stroke == "" {
 		return
 	}
 	draw := func(inset float64) {
@@ -937,29 +944,28 @@ func (r *renderer) drawBorder(x, y, w, h float64, style Style) {
 		}
 	}
 	draw(0)
-	stroke := style.StrokeStyle
-	if border.StrokeStyle != "" {
-		stroke = border.StrokeStyle
-	}
 	if stroke == StrokeDouble {
 		draw(r.pdf.PointConvert(1))
 	}
 }
 
-func (r *renderer) applyStroke(style Style) {
-	red, green, blue, _ := parseColor(style.FGColor, 0, 0, 0)
-	if style.Border != nil && style.Border.Color != "" {
-		red, green, blue, _ = parseColor(style.Border.Color, red, green, blue)
+// applyStroke returns the effective stroke style, or an empty style for a transparent stroke.
+func (r *renderer) applyStroke(style Style) StrokeStyle {
+	color := style.FGColor
+	stroke := cmp.Or(style.StrokeStyle, StrokeSolid)
+	if border := style.Border; border != nil {
+		color = cmp.Or(border.Color, color)
+		stroke = cmp.Or(border.StrokeStyle, stroke)
+	}
+	red, green, blue, transparent := parseColor(color, 0, 0, 0)
+	if transparent {
+		return ""
 	}
 	r.pdf.SetDrawColor(red, green, blue)
 	if style.StrokeWidth != nil {
 		r.pdf.SetLineWidth(r.pdf.PointConvert(*style.StrokeWidth))
 	} else {
 		r.pdf.SetLineWidth(r.pdf.PointConvert(1))
-	}
-	stroke := style.StrokeStyle
-	if style.Border != nil && style.Border.StrokeStyle != "" {
-		stroke = style.Border.StrokeStyle
 	}
 	switch stroke {
 	case StrokeDotted:
@@ -971,6 +977,7 @@ func (r *renderer) applyStroke(style Style) {
 	default:
 		r.pdf.SetDashPattern(nil, 0)
 	}
+	return stroke
 }
 
 func parseColor(value string, fallbackR, fallbackG, fallbackB int) (int, int, int, bool) {

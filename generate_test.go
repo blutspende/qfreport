@@ -129,6 +129,53 @@ func TestGenerateGroupedResultComments(t *testing.T) {
 	}
 }
 
+func TestGenerateGroupSections(t *testing.T) {
+	const template = `{
+		"page":{"size":"A4","orientation":"portrait","unit":"mm","width":210,"height":297,
+			"margin":{"top":10,"right":10,"bottom":10,"left":10}},
+		"fonts":{},"dataSources":{"items":{"kind":"table","columns":[
+			{"name":"store","type":"string"},{"name":"aisle","type":"string"}]},
+			"notes":{"kind":"table","columns":[{"name":"label","type":"string"}]}},
+		"bands":[%s]
+	}`
+	group := func(id, kind, field string) string {
+		return fmt.Sprintf(`{"id":%q,"kind":%q,"height":8,"dataSource":"items","groupBy":[%q],"elements":[]}`, id, kind, field)
+	}
+	stores, endStores := group("stores", "groupHeader", "store"), group("endStores", "groupFooter", "store")
+	aisles, endAisles := group("aisles", "groupHeader", "aisle"), group("endAisles", "groupFooter", "aisle")
+	const detail = `{"id":"item","kind":"detail","height":8,"dataSource":"items","elements":[]}`
+	const note = `{"id":"note","kind":"detail","height":8,"dataSource":"notes","elements":[]}`
+	generate := func(bands ...string) ([]byte, error) {
+		return qfreportpdf.Generate([]byte(fmt.Sprintf(template, strings.Join(bands, ","))),
+			[]byte(`{"items":[{"store":"North","aisle":"Toys"},{"store":"South","aisle":"Toys"}],"notes":[]}`))
+	}
+	for _, tc := range []struct {
+		name, first, second string
+		bands               []string
+	}{
+		{"nested headers", "stores", "aisles", []string{stores, aisles, detail, endAisles, endStores}},
+		{"outer footer after inner details", "endAisles", "endStores", []string{stores, detail, aisles, detail, endAisles, detail, endStores}},
+		{"mismatched footer", "stores", "endAisles", []string{stores, detail, endAisles}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pdf, err := generate(tc.bands...)
+			if pdf != nil || err == nil || !strings.Contains(err.Error(), tc.first) || !strings.Contains(err.Error(), tc.second) {
+				t.Fatalf("Generate returned %d bytes and %v, want an error identifying %q and %q", len(pdf), err, tc.first, tc.second)
+			}
+		})
+	}
+	for _, bands := range [][]string{
+		{stores, detail, endStores, aisles, detail, endAisles},
+		{stores, detail, aisles, detail},
+		{detail, endStores, detail, endAisles},
+		{stores, detail, note, detail, endAisles},
+	} {
+		if _, err := generate(bands...); err != nil {
+			t.Fatalf("flat groups: %v", err)
+		}
+	}
+}
+
 func TestGenerateChildBands(t *testing.T) {
 	const template = `{
 		"page":{"size":"custom","orientation":"landscape","unit":"mm","width":110,"height":70,
@@ -587,4 +634,115 @@ func TestGenerateTextFitting(t *testing.T) {
 			t.Fatalf("Generate returned %d bytes and %v, want a contextual text fitting error", len(pdf), err)
 		}
 	})
+}
+
+// generateDrawing places the supplied elements on a single page with no margins.
+func generateDrawing(elements ...string) ([]byte, error) {
+	const template = `{
+		"page":{"size":"custom","orientation":"landscape","unit":"mm","width":100,"height":80,
+			"margin":{"top":0,"right":0,"bottom":0,"left":0}},
+		"fonts":{},"dataSources":{"rows":{"kind":"table","columns":[{"name":"value","type":"string"}]}},
+		"bands":[{"id":"drawing","kind":"title","height":60,"elements":[%s]}]
+	}`
+	return qfreportpdf.Generate([]byte(fmt.Sprintf(template, strings.Join(elements, ","))), []byte(`{"rows":[]}`))
+}
+
+func TestGenerateSVG(t *testing.T) {
+	asset := func(svg string, width, height int, proportional bool) string {
+		return fmt.Sprintf(`{"id":"art","name":"Art","type":"image","rect":{"x":0,"y":0,"w":%d,"h":%d},
+			"style":{},"proportionalScaling":%t,"image":{"mime":"image/svg+xml","data":%q}}`,
+			width, height, proportional, base64.StdEncoding.EncodeToString([]byte(svg)))
+	}
+	t.Run("viewBox origin", func(t *testing.T) {
+		const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="%d %d 10 10"><rect x="%d" y="%d" width="10" height="10"/></svg>`
+		for _, proportional := range []bool{true, false} {
+			render := func(x, y int) []byte {
+				t.Helper()
+				pdf, err := generateDrawing(asset(fmt.Sprintf(svg, x, y, x, y), 40, 20, proportional))
+				if err != nil {
+					t.Fatal(err)
+				}
+				page := renderPage(t, pdf, "1")
+				if page.RGBAAt(100, 50).R != 0 {
+					t.Fatalf("viewBox origin (%d,%d), proportional %t: rectangle missing from center", x, y, proportional)
+				}
+				if white := page.RGBAAt(20, 50).R == 255; white != proportional {
+					t.Fatalf("viewBox origin (%d,%d), proportional %t: unexpected left margin", x, y, proportional)
+				}
+				return page.Pix
+			}
+			if !bytes.Equal(render(0, 0), render(20, -10)) {
+				t.Fatalf("shifting the artwork with its viewBox changed the rendered page, proportional %t", proportional)
+			}
+		}
+	})
+	for _, tc := range []struct{ name, drawing string }{
+		{"text", `<text x="1" y="7">OK</text>`},
+		{"text referenced from defs", `<defs><text id="label" x="1" y="7">OK</text></defs><use href="#label"/>`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svg := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">` + tc.drawing + `</svg>`
+			pdf, err := generateDrawing(asset(svg, 20, 20, true))
+			if pdf != nil || err == nil || !strings.Contains(err.Error(), `band "drawing" element "art"`) ||
+				!strings.Contains(err.Error(), "text") {
+				t.Fatalf("Generate returned %d bytes and %v, want an error identifying the SVG text element", len(pdf), err)
+			}
+		})
+	}
+	t.Run("pixel budget", func(t *testing.T) {
+		// Incomplete SVGs exercise the size boundary without allocating either canvas.
+		pdf, err := generateDrawing(asset("<svg", 1025, 1024, true))
+		if pdf != nil || err == nil || !strings.Contains(err.Error(), `band "drawing" element "art"`) ||
+			!strings.Contains(err.Error(), "16777216 pixels") {
+			t.Fatalf("Generate returned %d bytes and %v, want the SVG pixel limit before parsing", len(pdf), err)
+		}
+		// 8192 × 2048 pixels is exactly the permitted area.
+		if _, err := generateDrawing(asset("<svg", 2048, 512, true)); err == nil || !strings.Contains(err.Error(), "parse SVG") {
+			t.Fatalf("at the pixel limit, want the SVG parser to run, got %v", err)
+		}
+	})
+}
+
+func TestGenerateTransparentForeground(t *testing.T) {
+	const label = `{"id":"label","name":"Label","type":"text","rect":{"x":3,"y":3,"w":50,"h":10},
+		"style":{"fgColor":%q,"bgColor":"#ffee99","underline":true,"border":{"bottom":true,"color":"#0000ff"}},"text":%q}`
+	const next = `{"id":"next","name":"Next","type":"text","rect":{"x":3,"y":15,"w":50,"h":8},"style":{},"text":"Visible"}`
+	generate := func(color, text string) []byte {
+		t.Helper()
+		pdf, err := generateDrawing(fmt.Sprintf(label, color, text), next)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pdf
+	}
+	transparent := generate("transparent", "Approval")
+	blank := generate("#000000", "[rows.value]")
+	if !bytes.Equal(renderPage(t, transparent, "1").Pix, renderPage(t, blank, "1").Pix) {
+		t.Fatal("transparent text should show only its background, border and the following label")
+	}
+	if text := poppler(t, transparent, "pdftotext", "-", "-"); !bytes.Contains(text, []byte("Approval")) {
+		t.Fatal("transparent text should remain searchable")
+	}
+}
+
+func TestGenerateDoubleVerticalLine(t *testing.T) {
+	const line = `{"id":"rule","name":"Rule","type":"line","rect":{"x":0,"y":0,"w":40,"h":60},
+		"style":{"strokeStyle":"double","strokeWidth":2},"points":{"x1":20,"y1":5,"x2":20,"y2":50}}`
+	pdf, err := generateDrawing(line)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := renderPage(t, pdf, "1")
+	strokes := 0
+	wasDark := false
+	for x := range page.Bounds().Dx() {
+		dark := page.RGBAAt(x, page.Bounds().Dy()/2).R < 128
+		if dark && !wasDark {
+			strokes++
+		}
+		wasDark = dark
+	}
+	if strokes != 2 {
+		t.Fatalf("horizontal scan across a double vertical line found %d strokes, want 2", strokes)
+	}
 }

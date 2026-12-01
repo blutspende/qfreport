@@ -113,6 +113,8 @@ Source and column names start with an ASCII letter or underscore. The remaining 
 
 To group detail rows, place the detail bands between `groupHeader` and `groupFooter` bands that use the same data source and the same `groupBy` columns or `groupExpr`. Either group band is optional. Groups print in the order their first row appears. Within each group, rows retain their input order, and the first row supplies the bindings for the group header and footer.
 
+Each section supports one grouping level. For example, `"groupBy": ["region", "store"]` prints one group for each region-and-store combination. To print a separate summary with a different grouping, start another section after the first group's footer. `Generate` reports conflicting band IDs if the template nests groups or pairs a header and footer with different grouping rules.
+
 ### Add a child band
 
 In the template’s `bands` array, place a band with `"kind": "child"` immediately after its parent. Whenever the parent prints, the child prints next and can read fields from the same data row.
@@ -173,6 +175,12 @@ To give long order IDs two lines at 11 pt, set the `orderRow` band’s `height` 
 A short ID fits on one line. A longer ID, such as `de36a28c-8676-4f5a-87fc-82df1935e971`, makes the text wrap inside the 55 mm box. With `autoSize: false`, the font stays at 11 pt. Set the box and band heights to leave enough room for the expected lines.
 
 Set `autoSize` to `true` to let the renderer shrink the font until the text fits the box’s width and height. With `wordWrap: false`, this can keep an order ID on one line. The box dimensions stay fixed in either case. If the text still cannot fit at 4 pt, or at its configured size when that size is already smaller, `Generate` returns an error identifying the element.
+
+### Style text and lines
+
+A text element with `"style": {"fgColor": "transparent", "bgColor": "#ffee99"}` shows a yellow box. The text stays in the PDF and can still be searched or copied. Borders inherit the foreground color unless you set `style.border.color` explicitly.
+
+On a `line` element, `"style": {"strokeStyle": "double", "strokeWidth": 2}` draws two parallel 2 pt strokes with a 2 pt gap, whether the line is horizontal, vertical, or diagonal.
 
 ### Add page numbers
 
@@ -239,6 +247,12 @@ Add this element to the `heading` band’s `elements` array to place a blue circ
 ```
 
 For your own image, put the base64-encoded file bytes in `image.data` and set `image.mime` to `image/png`, `image/jpeg`, or `image/svg+xml`. The renderer reads the asset from the template in memory.
+
+By default, an SVG’s `viewBox` is centered in the image box and keeps its proportions, including when its origin is offset. Set `"proportionalScaling": false` on the image element to stretch it across the full box. Give the SVG a positive `viewBox` width and height or explicit width and height.
+
+SVGs can contain paths and basic shapes such as circles, rectangles, and polygons. If an SVG uses an unsupported element such as `<text>`, `Generate` returns an error naming the band, image, and SVG element. Convert SVG lettering to paths or embed a PNG to preserve its appearance.
+
+An SVG box is rasterized at 4 pixels per millimeter on each axis. The limit is 16,777,216 pixels per image. For example, a 300 × 200 mm box uses 1,200 × 800 pixels. Larger boxes that exceed the limit return an error before the raster is allocated.
 
 ### Add a numeric barcode
 

@@ -108,6 +108,56 @@ func validateTemplate(report Report) error {
 			}
 		}
 	}
+	return validateGroupBands(report.Bands)
+}
+
+// A section can omit its header or footer, but a group cannot enclose another group.
+func validateGroupBands(bands []Band) error {
+	type groupRule struct{ source, expression, columns string }
+	open := make(map[groupRule]bool)
+	var previous *Band
+	var previousRule groupRule
+	var preceding BandKind
+	for i := range bands {
+		band := &bands[i]
+		switch band.Kind {
+		case BandChild, BandPageHeader, BandPageFooter, BandColumnHeader, BandColumnFooter:
+			continue
+		case BandDetail:
+			if preceding != "" && bandDataSource(*band) == previousRule.source {
+				preceding = BandDetail
+			} else {
+				preceding = ""
+			}
+			continue
+		case BandGroupHeader, BandGroupFooter:
+		default:
+			previous = nil
+			preceding = ""
+			clear(open)
+			continue
+		}
+
+		rule := groupRule{source: bandDataSource(*band), expression: groupExpression(*band)}
+		if rule.expression == "" {
+			// Column names cannot contain commas.
+			rule.columns = strings.Join(band.GroupBy, ",")
+		}
+		if previous != nil && rule != previousRule {
+			sameSection := preceding != "" && rule.source == previousRule.source
+			stacked := sameSection && preceding == band.Kind
+			wrongFooter := band.Kind == BandGroupFooter && (open[rule] || (sameSection && previous.Kind == BandGroupHeader))
+			if stacked || wrongFooter {
+				return fmt.Errorf("template.bands[%d]: bands %q and %q have nested or mismatched groups. Use one grouping rule per section", i, previous.ID, band.ID)
+			}
+		}
+		if band.Kind == BandGroupHeader {
+			open[rule] = true
+		} else {
+			delete(open, rule)
+		}
+		previous, previousRule, preceding = band, rule, band.Kind
+	}
 	return nil
 }
 
