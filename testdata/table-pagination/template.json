@@ -1,0 +1,95 @@
+{
+  "meta": {"title": "Specimen transfer"},
+  "defaults": {"textMode": "windows-1252", "font": "Helvetica", "fontSize": 10},
+  "page": {
+    "size": "custom", "orientation": "landscape", "unit": "mm", "width": 120, "height": 70,
+    "margin": {"top": 5, "right": 8, "bottom": 5, "left": 8}
+  },
+  "fonts": {},
+  "dataSources": {
+    "samples": {
+      "kind": "table",
+      "columns": [
+        {"name": "rack", "type": "string"},
+        {"name": "code", "type": "string"},
+        {"name": "tubes", "type": "integer"}
+      ]
+    }
+  },
+  "bands": [
+    {
+      "id": "title", "kind": "title", "height": 10,
+      "elements": [{
+        "id": "title-text", "name": "Report title", "type": "text",
+        "rect": {"x": 0, "y": 0, "w": 104, "h": 9},
+        "style": {"size": 15, "bold": true}, "text": "Specimen transfer"
+      }]
+    },
+    {
+      "id": "columns", "kind": "tableHeader", "dataSource": "samples", "repeatOnPageBreak": true, "height": 7,
+      "elements": [
+        {
+          "id": "code-heading", "name": "Sample code heading", "type": "text",
+          "rect": {"x": 0, "y": 0, "w": 80, "h": 7}, "verticalAlign": "center",
+          "style": {"size": 9, "bold": true, "fgColor": "#FFFFFF", "bgColor": "#263D49"}, "text": "Sample code"
+        },
+        {
+          "id": "tubes-heading", "name": "Tube count heading", "type": "text",
+          "rect": {"x": 80, "y": 0, "w": 24, "h": 7}, "verticalAlign": "center", "horizontalAlign": "end",
+          "style": {"size": 9, "bold": true, "fgColor": "#FFFFFF", "bgColor": "#263D49"}, "text": "Tubes"
+        }
+      ]
+    },
+    {
+      "id": "rack", "kind": "groupHeader", "dataSource": "samples", "groupBy": ["rack"], "repeatOnPageBreak": true, "height": 6,
+      "elements": [{
+        "id": "rack-name", "name": "Rack heading", "type": "text",
+        "rect": {"x": 0, "y": 0, "w": 104, "h": 6}, "verticalAlign": "center",
+        "style": {"size": 9, "bold": true, "bgColor": "#E8EEF0"}, "text": "Rack [samples.rack]"
+      }]
+    },
+    {
+      "id": "sample", "kind": "detail", "dataSource": "samples", "height": 10,
+      "elements": [
+        {
+          "id": "sample-code", "name": "Sample code", "type": "text",
+          "rect": {"x": 0, "y": 0, "w": 80, "h": 10}, "verticalAlign": "center",
+          "style": {}, "text": "[samples.code]"
+        },
+        {
+          "id": "tube-count", "name": "Tube count", "type": "text",
+          "rect": {"x": 80, "y": 0, "w": 24, "h": 10}, "verticalAlign": "center", "horizontalAlign": "end",
+          "style": {}, "text": "[samples.tubes]"
+        }
+      ]
+    },
+    {
+      "id": "receipt", "kind": "reportFooter", "height": 25,
+      "elements": [
+        {
+          "id": "receipt-title", "name": "Receipt title", "type": "text",
+          "rect": {"x": 0, "y": 0, "w": 104, "h": 8},
+          "style": {"size": 14, "bold": true}, "text": "Handover receipt"
+        },
+        {
+          "id": "recipient-label", "name": "Recipient label", "type": "text",
+          "rect": {"x": 0, "y": 14, "w": 24, "h": 6}, "verticalAlign": "center",
+          "style": {}, "text": "Received by"
+        },
+        {
+          "id": "signature-line", "name": "Signature line", "type": "line",
+          "rect": {"x": 25, "y": 19, "w": 79, "h": 0},
+          "points": {"x1": 0, "y1": 0, "x2": 79, "y2": 0}, "style": {"fgColor": "#52616A"}
+        }
+      ]
+    },
+    {
+      "id": "folio", "kind": "pageFooter", "height": 5,
+      "elements": [{
+        "id": "page-number", "name": "Page number", "type": "text",
+        "rect": {"x": 0, "y": 0, "w": 104, "h": 5}, "verticalAlign": "center", "horizontalAlign": "end",
+        "style": {"size": 8, "fgColor": "#52616A"}, "text": "Page [PAGE()] of [PAGETOTAL()]"
+      }]
+    }
+  ]
+}

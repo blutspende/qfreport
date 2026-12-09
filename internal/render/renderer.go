@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -147,24 +148,14 @@ func newRenderer(report Report, data map[string][]map[string]string) (*renderer,
 	if err := r.loadFonts(); err != nil {
 		return nil, err
 	}
+	r.headers, r.footers, r.flow = splitBands(report.Bands)
 	r.contentTop = r.u(report.Page.Margin.Top)
+	for _, band := range r.headers {
+		r.contentTop += r.u(band.Height)
+	}
 	r.contentBottom = height - r.u(report.Page.Margin.Bottom)
-	var kind BandKind
-	for _, band := range report.Bands {
-		// A child band belongs to the band it follows.
-		if band.Kind != BandChild {
-			kind = band.Kind
-		}
-		switch kind {
-		case BandPageHeader, BandColumnHeader:
-			r.headers = append(r.headers, band)
-			r.contentTop += r.u(band.Height)
-		case BandPageFooter, BandColumnFooter:
-			r.footers = append(r.footers, band)
-			r.contentBottom -= r.u(band.Height)
-		default:
-			r.flow = append(r.flow, band)
-		}
+	for _, band := range r.footers {
+		r.contentBottom -= r.u(band.Height)
 	}
 	if r.contentTop > r.contentBottom+pageFitTolerance {
 		return nil, fmt.Errorf("page margins, headers, and footers exceed the page height")
@@ -201,11 +192,13 @@ func (r *renderer) render() error {
 			}
 			continue
 		}
-		groups := [][]map[string]string{r.data[source]}
-		if grouping != nil {
-			groups = r.groupRows(*grouping, source, ctx)
+		if section[0].Kind == BandTableHeader || slices.ContainsFunc(section, func(b Band) bool { return b.RepeatOnPageBreak }) {
+			if err := r.renderTable(section, source, grouping, ctx); err != nil {
+				return err
+			}
+			continue
 		}
-		for _, rows := range groups {
+		for _, rows := range r.groupRows(grouping, source, ctx, nil) {
 			if err := r.renderDataBands(section, source, rows, ctx); err != nil {
 				return err
 			}
@@ -218,9 +211,6 @@ func (r *renderer) render() error {
 }
 
 func (r *renderer) renderDataBands(bands []Band, source string, rows []map[string]string, base renderContext) error {
-	if len(rows) == 0 {
-		return nil
-	}
 	ctx := cloneContext(base)
 	for i, row := range rows {
 		ctx[source] = row
@@ -286,12 +276,17 @@ func (r *renderer) renderFlowBand(band Band, ctx renderContext) error {
 			return err
 		}
 	}
+	return r.drawFlowBand(band, ctx)
+}
+
+// drawFlowBand advances the same cursor in the counting and drawing passes.
+func (r *renderer) drawFlowBand(band Band, ctx renderContext) error {
 	if !r.countingPages {
 		if err := r.renderBandAt(band, r.contentY, ctx); err != nil {
 			return err
 		}
 	}
-	r.contentY += height
+	r.contentY += r.u(band.Height)
 	return nil
 }
 
@@ -750,21 +745,40 @@ func bandDataSource(band Band) string {
 	return ""
 }
 
+// A child inherits its parent's placement, including when a page band interrupts a table.
+func splitBands(bands []Band) (headers, footers, flow []Band) {
+	var parent BandKind
+	for _, band := range bands {
+		if band.Kind != BandChild {
+			parent = band.Kind
+		}
+		switch parent {
+		case BandPageHeader, BandColumnHeader:
+			headers = append(headers, band)
+		case BandPageFooter, BandColumnFooter:
+			footers = append(footers, band)
+		default:
+			flow = append(flow, band)
+		}
+	}
+	return
+}
+
 func dataBandSection(bands []Band) (count int, source string, grouping *Band) {
 	switch bands[0].Kind {
-	case BandGroupHeader, BandDetail, BandGroupFooter:
+	case BandTableHeader, BandGroupHeader, BandDetail, BandGroupFooter:
 		source = bandDataSource(bands[0])
 	}
 	if source == "" {
 		return 1, "", nil
 	}
-	for _, kind := range []BandKind{BandGroupHeader, BandDetail, BandGroupFooter} {
+	for _, kind := range []BandKind{BandTableHeader, BandGroupHeader, BandDetail, BandGroupFooter} {
 		for count < len(bands) && bands[count].Kind == kind {
 			band := &bands[count]
 			if bandDataSource(*band) != source {
 				return count, source, grouping
 			}
-			if kind != BandDetail {
+			if kind == BandGroupHeader || kind == BandGroupFooter {
 				grouping = band
 			}
 			count++
@@ -784,20 +798,31 @@ func groupExpression(band Band) string {
 	return ""
 }
 
-func (r *renderer) groupRows(band Band, source string, base renderContext) [][]map[string]string {
+func (r *renderer) groupRows(band *Band, source string, base renderContext, requiredColumns []string) [][]map[string]string {
+	rows := r.data[source]
+	if len(rows) == 0 {
+		return nil
+	}
+	if band == nil {
+		return [][]map[string]string{rows}
+	}
 	ctx := cloneContext(base)
-	expression := groupExpression(band)
+	expression := groupExpression(*band)
 	positions := make(map[string]int)
 	var groups [][]map[string]string
-	for _, row := range r.data[source] {
+	for i, row := range rows {
+		if !hasColumns(row, requiredColumns) {
+			groups = append(groups, rows[i:i+1])
+			continue
+		}
 		var key string
 		if expression != "" {
 			ctx[source] = row
 			key = r.expand(expression, ctx)
 		} else {
 			var fields strings.Builder
-			for _, field := range band.GroupBy {
-				fields.WriteString(strconv.Quote(row[field]))
+			for _, column := range band.GroupBy {
+				fields.WriteString(strconv.Quote(row[column]))
 			}
 			key = fields.String()
 		}
@@ -810,6 +835,15 @@ func (r *renderer) groupRows(band Band, source string, base renderContext) [][]m
 		groups[index] = append(groups[index], row)
 	}
 	return groups
+}
+
+func hasColumns(row map[string]string, columns []string) bool {
+	for _, column := range columns {
+		if _, present := row[column]; !present {
+			return false
+		}
+	}
+	return true
 }
 
 func parseBinding(value string) (source, column string, ok bool) {

@@ -113,7 +113,29 @@ Source and column names start with an ASCII letter or underscore. The remaining 
 
 To group detail rows, place the detail bands between `groupHeader` and `groupFooter` bands that use the same data source and the same `groupBy` columns or `groupExpr`. Either group band is optional. Groups print in the order their first row appears. Within each group, rows retain their input order, and the first row supplies the bindings for the group header and footer.
 
+In a section with a `tableHeader`, omit a `groupBy` field to leave that row ungrouped. An empty string is a valid group key.
+
 Each section supports one grouping level. For example, `"groupBy": ["region", "store"]` prints one group for each region-and-store combination. To print a separate summary with a different grouping, start another section after the first group's footer. `Generate` reports conflicting band IDs if the template nests groups or pairs a header and footer with different grouping rules.
+
+### Repeat a table header on page breaks
+
+Long tables paginate automatically. To repeat a header and its children on continuation pages, add `"repeatOnPageBreak": true` to that `tableHeader` or `groupHeader`. The default is `false`.
+
+Place a `tableHeader` before any group header and the detail rows for its `dataSource`. Its bindings use the table’s first row.
+
+```json
+{
+  "id": "columns", "kind": "tableHeader", "dataSource": "orders",
+  "repeatOnPageBreak": true, "height": 8,
+  "elements": [{
+    "id": "orderTitle", "name": "Order column", "type": "text",
+    "rect": {"x": 0, "y": 0, "w": 80, "h": 8},
+    "style": {"bold": true}, "text": "Order number"
+  }]
+}
+```
+
+Table rows stay with their children, and the last row stays with its group footer. A table keeps a whole group together when it fits on a fresh page. A standalone repeating group fills the current page first.
 
 ### Add a child band
 
@@ -153,7 +175,7 @@ Order ORD-002
 
 To get the same output with two consecutive `detail` bands, set `"kind": "detail"` and `"dataSource": "orders"` on the `orderQuantity` band. Both bands then print in template order for each row.
 
-Several `child` bands can follow one parent. A child of a group header or footer prints once per group. A child of a page or column header or footer repeats on every page, and its height counts toward the space reserved for that header or footer. A child can omit `dataSource`, as above, or name its parent's source explicitly. `Generate` rejects a child with a different source or a child placed first in `bands`.
+Several `child` bands can follow one parent. A child of a group header also prints when that header repeats on a new page. A child of a page or column header or footer repeats on every page, and its height counts toward the space reserved for that header or footer. A child can omit `dataSource`, as above, or name its parent's source explicitly. `Generate` rejects a child with a different source or a child placed first in `bands`.
 
 Each detail or report band must fit between the page and column headers and footers on a fresh page. If a band is too tall for that space, `Generate` returns an error naming the band.
 

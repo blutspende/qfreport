@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -78,6 +79,9 @@ func validateTemplate(report Report) error {
 		if band.DataSource != nil && columns[*band.DataSource] == nil {
 			return fmt.Errorf("%s.dataSource: unknown source %q", path, *band.DataSource)
 		}
+		if band.RepeatOnPageBreak && bandDataSource(band) == "" {
+			return fmt.Errorf("%s.repeatOnPageBreak: header %q requires a data source", path, band.ID)
+		}
 		switch {
 		case band.Kind != BandChild:
 			parent = &report.Bands[i]
@@ -107,6 +111,15 @@ func validateTemplate(report Report) error {
 				return err
 			}
 		}
+	}
+	_, _, flow := splitBands(report.Bands)
+	for len(flow) > 0 {
+		count, source, _ := dataBandSection(flow)
+		section := flow[:count]
+		if section[0].Kind == BandTableHeader && !slices.ContainsFunc(section, func(b Band) bool { return b.Kind == BandDetail }) {
+			return fmt.Errorf("template: table header %q requires a following detail band for source %q", section[0].ID, source)
+		}
+		flow = flow[count:]
 	}
 	return validateGroupBands(report.Bands)
 }

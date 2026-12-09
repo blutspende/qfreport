@@ -47,14 +47,15 @@ type Column struct {
 }
 
 type Band struct {
-	ID              string    `json:"id"`
-	Kind            BandKind  `json:"kind"`
-	Height          float64   `json:"height"`
-	EffectiveHeight *float64  `json:"effectiveHeight,omitempty"`
-	DataSource      *string   `json:"dataSource,omitempty"`
-	GroupBy         []string  `json:"groupBy,omitempty"`
-	GroupExpr       *string   `json:"groupExpr,omitempty"`
-	Elements        []Element `json:"elements"`
+	ID                string    `json:"id"`
+	Kind              BandKind  `json:"kind"`
+	Height            float64   `json:"height"`
+	EffectiveHeight   *float64  `json:"effectiveHeight,omitempty"`
+	DataSource        *string   `json:"dataSource,omitempty"`
+	GroupBy           []string  `json:"groupBy,omitempty"`
+	GroupExpr         *string   `json:"groupExpr,omitempty"`
+	RepeatOnPageBreak bool      `json:"repeatOnPageBreak,omitempty"`
+	Elements          []Element `json:"elements"`
 }
 
 // Element represents the schema's tagged union. Fields used by only one
@@ -185,6 +186,7 @@ const (
 	BandReportHeader BandKind = "reportHeader"
 	BandPageHeader   BandKind = "pageHeader"
 	BandColumnHeader BandKind = "columnHeader"
+	BandTableHeader  BandKind = "tableHeader"
 	BandGroupHeader  BandKind = "groupHeader"
 	BandDetail       BandKind = "detail"
 	BandChild        BandKind = "child"

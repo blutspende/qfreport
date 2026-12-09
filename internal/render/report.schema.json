@@ -104,6 +104,7 @@
             "reportHeader",
             "pageHeader",
             "columnHeader",
+            "tableHeader",
             "groupHeader",
             "detail",
             "child",
@@ -120,6 +121,11 @@
           "description": "Inner usable height of the band (height minus header)."
         },
         "dataSource": { "type": ["string", "null"] },
+        "repeatOnPageBreak": {
+          "type": "boolean",
+          "default": false,
+          "description": "Reprint this header and its children when its table or group continues on another page."
+        },
         "groupBy": {
           "type": "array",
           "items": { "type": "string" }
@@ -130,6 +136,16 @@
           "items": { "$ref": "#/$defs/element" }
         }
       },
+      "dependentSchemas": {
+        "repeatOnPageBreak": { "properties": { "kind": { "enum": ["tableHeader", "groupHeader"] } } }
+      },
+      "allOf": [{
+        "if": { "properties": { "kind": { "const": "tableHeader" } } },
+        "then": {
+          "required": ["dataSource"],
+          "properties": { "dataSource": { "type": "string" }, "groupBy": false, "groupExpr": false }
+        }
+      }],
       "if": { "properties": { "kind": { "enum": ["groupHeader", "groupFooter"] } } },
       "then": {
         "anyOf": [

@@ -1,0 +1,10 @@
+{
+  "samples": [
+    {"rack": "A", "code": "S-101", "tubes": 2},
+    {"rack": "A", "code": "S-102", "tubes": 1},
+    {"rack": "A", "code": "S-103", "tubes": 3},
+    {"rack": "A", "code": "S-104", "tubes": 2},
+    {"rack": "A", "code": "S-105", "tubes": 4},
+    {"rack": "B", "code": "S-106", "tubes": 1}
+  ]
+}
