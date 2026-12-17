@@ -1,4 +1,4 @@
-module github.com/blutspende/qfreportpdf
+module github.com/blutspende/qfreport
 
 go 1.25.14
 

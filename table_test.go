@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/blutspende/qfreportpdf"
+	"github.com/blutspende/qfreport"
 )
 
 func TestTablePagination(t *testing.T) {

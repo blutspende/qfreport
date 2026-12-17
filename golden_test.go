@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/blutspende/qfreportpdf"
+	"github.com/blutspende/qfreport"
 )
 
 const (

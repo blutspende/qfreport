@@ -2,7 +2,7 @@
 package qfreportpdf
 
 import (
-	"github.com/blutspende/qfreportpdf/internal/render"
+	"github.com/blutspende/qfreport/internal/render"
 )
 
 // Generate validates the template and its data, then returns the rendered PDF.

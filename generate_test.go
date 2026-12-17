@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/blutspende/qfreportpdf"
+	"github.com/blutspende/qfreport"
 	"golang.org/x/image/font/gofont/goregular"
 )
 

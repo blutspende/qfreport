@@ -7,7 +7,7 @@ Generate one PDF from two JSON documents. `templateJSON` defines the page layout
 The minimum supported Go version is **1.25.14**.
 
 ```sh
-go get github.com/blutspende/qfreportpdf
+go get github.com/blutspende/qfreport
 ```
 
 ## Regression testing
@@ -333,7 +333,7 @@ import (
 	"log"
 	"os"
 
-	"github.com/blutspende/qfreportpdf"
+	"github.com/blutspende/qfreport"
 )
 
 func main() {
