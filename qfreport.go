@@ -1,5 +1,5 @@
-// Package qfreportpdf renders band-based report templates with caller-supplied data.
-package qfreportpdf
+// Package qfreport renders band-based report templates with caller-supplied data.
+package qfreport
 
 import (
 	"github.com/blutspende/qfreport/internal/render"

@@ -23,7 +23,7 @@ func compileTemplateSchema() (*jsonschema.Schema, error) {
 		return nil, err
 	}
 	compiler := jsonschema.NewCompiler()
-	const location = "urn:qfreportpdf:report-schema"
+	const location = "urn:qfreport:report-schema"
 	if err := compiler.AddResource(location, document); err != nil {
 		return nil, err
 	}

@@ -1,4 +1,4 @@
-package qfreportpdf_test
+package qfreport_test
 
 import (
 	"fmt"
@@ -44,7 +44,7 @@ func TestTablePagination(t *testing.T) {
 		{"id":"B4","group":"B"},{"id":"B5","group":"B"}]}`
 	check := func(t *testing.T, template []byte, data string, want []string) {
 		t.Helper()
-		pdf, err := qfreportpdf.Generate(template, []byte(data))
+		pdf, err := qfreport.Generate(template, []byte(data))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -111,7 +111,7 @@ func TestTablePagination(t *testing.T) {
 		check(t, layout(enabled, enabled, 8), `{"rows":[]}`, []string{"Report Order P1/2", "Report Appendix P2/2"})
 	})
 	t.Run("header and row exceed the printable area", func(t *testing.T) {
-		pdf, err := qfreportpdf.Generate(layout(enabled, enabled, 47), []byte(records))
+		pdf, err := qfreport.Generate(layout(enabled, enabled, 47), []byte(records))
 		if pdf != nil || err == nil || !strings.Contains(err.Error(), "printable") {
 			t.Fatalf("Generate returned %d bytes, %v", len(pdf), err)
 		}
@@ -124,7 +124,7 @@ func TestTablePagination(t *testing.T) {
 			band("row", "detail", 8, "[rows.id]", source),
 		}
 		template := []byte(fmt.Sprintf(document, strings.Join(bands, ",")))
-		pdf, err := qfreportpdf.Generate(template, []byte(records))
+		pdf, err := qfreport.Generate(template, []byte(records))
 		if pdf != nil || err == nil || !strings.Contains(err.Error(), `table header "first" requires a following detail`) {
 			t.Fatalf("Generate returned %d bytes, %v; want a template error naming the first table", len(pdf), err)
 		}
@@ -142,7 +142,7 @@ func TestGroupHeaderRepeatWithoutTableHeader(t *testing.T) {
 				{"id":"caption","name":"Caption","type":"text","rect":{"x":0,"y":0,"w":80,"h":8},"style":{},"text":"First [rows.id]"}]},
 			{"id":"row","kind":"detail","dataSource":"rows","height":10,"elements":[
 				{"id":"value","name":"Value","type":"text","rect":{"x":0,"y":0,"w":80,"h":8},"style":{},"text":"[rows.id]"}]}]}`
-	pdf, err := qfreportpdf.Generate([]byte(document), []byte(`{"rows":[{"id":"one"},{"id":"two"},{"id":"three"}]}`))
+	pdf, err := qfreport.Generate([]byte(document), []byte(`{"rows":[{"id":"one"},{"id":"two"},{"id":"three"}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestTableHeaderValidation(t *testing.T) {
 		{`"kind":"tableHeader"`, "dataSource"},
 		{`"kind":"tableHeader","dataSource":"rows"`, "following detail"},
 	} {
-		pdf, err := qfreportpdf.Generate([]byte(fmt.Sprintf(document, tc.fields)), []byte(`{"rows":[]}`))
+		pdf, err := qfreport.Generate([]byte(fmt.Sprintf(document, tc.fields)), []byte(`{"rows":[]}`))
 		if pdf != nil || err == nil || !strings.Contains(err.Error(), tc.message) {
 			t.Errorf("%s: got %d bytes, %v", tc.fields, len(pdf), err)
 		}

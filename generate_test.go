@@ -1,4 +1,4 @@
-package qfreportpdf_test
+package qfreport_test
 
 import (
 	"bytes"
@@ -42,7 +42,7 @@ func TestGenerateRejectsUnsupportedDataSourceDeclarations(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			layout := []byte(fmt.Sprintf(template, tt.source, tt.column, tt.extra))
 			data := []byte(fmt.Sprintf(`{%q:[]}`, tt.source))
-			pdf, err := qfreportpdf.Generate(layout, data)
+			pdf, err := qfreport.Generate(layout, data)
 			if pdf != nil || err == nil || !strings.HasPrefix(err.Error(), "template:") || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("Generate returned %d bytes and error %v, want nil PDF and a template error about %q", len(pdf), err, tt.want)
 			}
@@ -70,7 +70,7 @@ func TestGenerateGroupBandOrder(t *testing.T) {
 		{"region":"South","id":"S-01"},
 		{"region":"North","id":"N-02"}
 	]}`)
-	pdf, err := qfreportpdf.Generate(template, data)
+	pdf, err := qfreport.Generate(template, data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestGenerateGroupedResultComments(t *testing.T) {
 	want := []string{"Sample EDTA HGB Repeat confirmed PLT Platelet clumps", "Sample Serum K Slight hemolysis"}
 	for _, kind := range []string{"child", "detail"} {
 		t.Run(kind, func(t *testing.T) {
-			pdf, err := qfreportpdf.Generate([]byte(fmt.Sprintf(template, kind)), data)
+			pdf, err := qfreport.Generate([]byte(fmt.Sprintf(template, kind)), data)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -146,7 +146,7 @@ func TestGenerateGroupSections(t *testing.T) {
 	const detail = `{"id":"item","kind":"detail","height":8,"dataSource":"items","elements":[]}`
 	const note = `{"id":"note","kind":"detail","height":8,"dataSource":"notes","elements":[]}`
 	generate := func(bands ...string) ([]byte, error) {
-		return qfreportpdf.Generate([]byte(fmt.Sprintf(template, strings.Join(bands, ","))),
+		return qfreport.Generate([]byte(fmt.Sprintf(template, strings.Join(bands, ","))),
 			[]byte(`{"items":[{"store":"North","aisle":"Toys"},{"store":"South","aisle":"Toys"}],"notes":[]}`))
 	}
 	for _, tc := range []struct {
@@ -209,7 +209,7 @@ func TestGenerateChildBands(t *testing.T) {
 			band("footer", "pageFooter", "", "Page [PAGE()]"),
 			band("legend", "child", "", "Confidential"),
 		}, ",")
-		pdf, err := qfreportpdf.Generate([]byte(fmt.Sprintf(template, bands)), data)
+		pdf, err := qfreport.Generate([]byte(fmt.Sprintf(template, bands)), data)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -234,7 +234,7 @@ func TestGenerateChildBands(t *testing.T) {
 			`template.bands[1].dataSource: source "results" differs from band "page"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			pdf, err := qfreportpdf.Generate([]byte(fmt.Sprintf(template, tc.bands)), data)
+			pdf, err := qfreport.Generate([]byte(fmt.Sprintf(template, tc.bands)), data)
 			if pdf != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Generate returned %d bytes and error %v, want nil PDF and %q", len(pdf), err, tc.want)
 			}
@@ -259,7 +259,7 @@ func TestGenerateTypedCells(t *testing.T) {
 		{"empty table", `{"rows":[]}`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			pdf, err := qfreportpdf.Generate(template, []byte(tc.data))
+			pdf, err := qfreport.Generate(template, []byte(tc.data))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -289,14 +289,14 @@ func TestGeneratePaginationReservesHeaderAndFooterSpace(t *testing.T) {
 	data := []byte(`{"rows":[{"value":"first"},{"value":"second"}]}`)
 
 	t.Run("oversized detail", func(t *testing.T) {
-		pdf, err := qfreportpdf.Generate([]byte(fmt.Sprintf(template, 80)), data)
+		pdf, err := qfreport.Generate([]byte(fmt.Sprintf(template, 80)), data)
 		if pdf != nil || err == nil || !strings.Contains(err.Error(), `band "detail" is taller than the printable page area`) {
 			t.Fatalf("Generate returned %d bytes and error %v, want nil PDF and an oversized band error", len(pdf), err)
 		}
 	})
 
 	t.Run("exact fit on each page", func(t *testing.T) {
-		pdf, err := qfreportpdf.Generate([]byte(fmt.Sprintf(template, 70)), data)
+		pdf, err := qfreport.Generate([]byte(fmt.Sprintf(template, 70)), data)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -323,7 +323,7 @@ func generateBarcode(kind, content string) ([]byte, error) {
 				"style":{},"barcodeType":%q,"text":%q}
 		]}]
 	}`
-	return qfreportpdf.Generate([]byte(fmt.Sprintf(template, kind, content)), []byte(`{"rows":[]}`))
+	return qfreport.Generate([]byte(fmt.Sprintf(template, kind, content)), []byte(`{"rows":[]}`))
 }
 
 func TestGenerateBarcodeTypeAndCheckDigit(t *testing.T) {
@@ -450,7 +450,7 @@ func TestGenerateUnicodeText(t *testing.T) {
 	const name = "Őri Gyűjtő"
 	generate := func(defaults, fonts, text string) ([]byte, error) {
 		data := []byte(fmt.Sprintf(`{"people":[{"name":%q}]}`, text))
-		return qfreportpdf.Generate([]byte(fmt.Sprintf(template, defaults, fonts)), data)
+		return qfreport.Generate([]byte(fmt.Sprintf(template, defaults, fonts)), data)
 	}
 
 	for _, tc := range []struct{ name, defaults, fontType string }{
@@ -518,7 +518,7 @@ func TestGenerateUnicodeText(t *testing.T) {
 		render := func(text string) []byte {
 			t.Helper()
 			layout := strings.Replace(fmt.Sprintf(template, "{}", "{}"), "[people.name]", text, 1)
-			pdf, err := qfreportpdf.Generate([]byte(layout), []byte(`{"people":[]}`))
+			pdf, err := qfreport.Generate([]byte(layout), []byte(`{"people":[]}`))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -556,7 +556,7 @@ func TestGenerateRasterSizeAcrossPageUnits(t *testing.T) {
 		t.Run(tc.unit, func(t *testing.T) {
 			s := tc.scale
 			layout := fmt.Sprintf(template, tc.unit, 152.4*s, 101.6*s, 30*s, 40*s, 12*s, imageData, 45*s, 40*s, 12*s)
-			pdf, err := qfreportpdf.Generate([]byte(layout), []byte(`{"rows":[]}`))
+			pdf, err := qfreport.Generate([]byte(layout), []byte(`{"rows":[]}`))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -592,7 +592,7 @@ func TestGenerateTextFitting(t *testing.T) {
 		]
 	}`)
 	data := []byte(`{"rows":[{"label":"A long order reference"},{"label":"Another long reference"}]}`)
-	pdf, err := qfreportpdf.Generate(template, data)
+	pdf, err := qfreport.Generate(template, data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -629,7 +629,7 @@ func TestGenerateTextFitting(t *testing.T) {
 
 	t.Run("text cannot fit at minimum size", func(t *testing.T) {
 		narrow := bytes.Replace(template, []byte(`"w":22`), []byte(`"w":2`), 1)
-		pdf, err := qfreportpdf.Generate(narrow, data)
+		pdf, err := qfreport.Generate(narrow, data)
 		if pdf != nil || err == nil || !strings.Contains(err.Error(), `render band "detail" element "label": text does not fit its box at 4 pt`) {
 			t.Fatalf("Generate returned %d bytes and %v, want a contextual text fitting error", len(pdf), err)
 		}
@@ -644,7 +644,7 @@ func generateDrawing(elements ...string) ([]byte, error) {
 		"fonts":{},"dataSources":{"rows":{"kind":"table","columns":[{"name":"value","type":"string"}]}},
 		"bands":[{"id":"drawing","kind":"title","height":60,"elements":[%s]}]
 	}`
-	return qfreportpdf.Generate([]byte(fmt.Sprintf(template, strings.Join(elements, ","))), []byte(`{"rows":[]}`))
+	return qfreport.Generate([]byte(fmt.Sprintf(template, strings.Join(elements, ","))), []byte(`{"rows":[]}`))
 }
 
 func TestGenerateSVG(t *testing.T) {

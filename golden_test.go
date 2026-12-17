@@ -1,4 +1,4 @@
-package qfreportpdf_test
+package qfreport_test
 
 import (
 	"bytes"
@@ -44,7 +44,7 @@ func runGoldenCase(t *testing.T, dir string, template []byte) {
 	fixtureFolders(t, dir, false, dataFile, goldenFile)
 	data := readFixture(t, filepath.Join(dir, dataFile))
 	want := readFixture(t, filepath.Join(dir, goldenFile))
-	got, err := qfreportpdf.Generate(template, data)
+	got, err := qfreport.Generate(template, data)
 	if err != nil {
 		t.Fatal(err)
 	}

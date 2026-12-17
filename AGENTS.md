@@ -1,8 +1,8 @@
-# Working on qfreportpdf
+# Working on qfreport
 
 ## Library contract
 
-- This repository is a standalone Go module. Start with `README.md` for the input format and `qfreportpdf.go` for the public entry point.
+- This repository is a standalone Go module. Start with `README.md` for the input format and `qfreport.go` for the public entry point.
 - Keep `Generate(templateJSON, dataJSON []byte) ([]byte, error)` in the root package. It returns a complete PDF on success and nil bytes with a contextual error on failure. Keep implementation packages under `internal/`.
 - Use `internal/render/report.schema.json` as the template contract. When changing the format, update the schema, Go model, validation, and README together as applicable.
 - Bind rows from the caller’s data JSON. Preserve numeric precision, blank cells, and empty-table behavior. Keep rendering in memory using built-in fonts and embedded assets. Database access, file loading, and network requests belong in the calling application.

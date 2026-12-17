@@ -1,4 +1,4 @@
-# qfreportpdf
+# qfreport
 
 Generate one PDF from two JSON documents. `templateJSON` defines the page layout and the fields the report expects. `dataJSON` supplies the values for those fields. One successful call to `Generate(templateJSON, dataJSON)` returns one complete PDF as a `[]byte`. A PDF can contain multiple pages.
 
@@ -346,7 +346,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	pdf, err := qfreportpdf.Generate(templateJSON, dataJSON)
+	pdf, err := qfreport.Generate(templateJSON, dataJSON)
 	if err != nil {
 		log.Fatal(err)
 	}

@@ -129,7 +129,7 @@ func newRenderer(report Report, data map[string][]map[string]string) (*renderer,
 	})
 	pdf.SetAutoPageBreak(false, 0)
 	pdf.SetMargins(0, 0, 0)
-	pdf.SetCreator("qfreportpdf", true)
+	pdf.SetCreator("qfreport", true)
 	if title, ok := report.Meta["title"].(string); ok {
 		pdf.SetTitle(title, true)
 	}
